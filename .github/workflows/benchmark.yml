@@ -1,0 +1,55 @@
+name: Benchmark
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    name: Evaluate SRDenseNet benchmarks
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      OMP_NUM_THREADS: "4"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: python -m pip install --group uv
+      - run: uv sync --locked --no-dev --extra data --extra cpu
+      - name: Evaluate
+        run: |
+          uv run --no-sync python - <<'PY'
+          import json
+          from pathlib import Path
+
+          from srdensenet import evaluate
+          from srdensenet.utils.files import download_weights
+
+          download_weights("srdensenet-x4")
+          result = evaluate("srdensenet-x4", device="cpu")
+          results = {"4": result}
+          print(json.dumps({"scale": 4, **result}), flush=True)
+          Path("benchmark-results.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
+          cells = []
+          for name in ("Set5", "Set14", "BSD100", "Urban100"):
+              dataset = result["datasets"][name]
+              cells.append(f"{dataset['psnr']:.2f} / {dataset['ssim']:.4f}")
+          table = (
+              "| Model | Scale | Set5 | Set14 | BSD100 | Urban100 |\n"
+              "| --- | ---: | ---: | ---: | ---: | ---: |\n"
+              "| SRDenseNet | 4× | " + " | ".join(cells) + " |\n"
+          )
+          Path("benchmark-table.md").write_text(table, encoding="utf-8")
+          print(table)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: |
+            benchmark-results.json
+            benchmark-table.md
