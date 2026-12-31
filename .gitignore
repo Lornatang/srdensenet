@@ -84,10 +84,6 @@ ipython_config.py
 .python-version
 
 # pipenv
-#   According to pypa/pipenv#598, it is recommended to include Pipfile.lock in version control.
-#   However, in case of collaboration, if having platform-specific dependencies or dependencies
-#   having no cross-platform support, pipenv may install dependencies that don't work, or not
-#   install all needed dependencies.
 #Pipfile.lock
 
 # celery beat schedule file
@@ -114,6 +110,7 @@ venv.bak/
 
 # mkdocs documentation
 /site
+
 # mypy
 .mypy_cache/
 .dmypy.json
@@ -130,15 +127,7 @@ dmypy.json
 .DS_Store
 
 # Program run create directory.
-data
-results
-samples
-
-# Program run create file.
-*.bmp
-*.png
-*.mp4
-*.zip
-*.csv
-*.pth
-*.mdb
+/datasets/*
+!/datasets/.gitkeep
+/results/
+.ruff_cache/

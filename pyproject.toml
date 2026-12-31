@@ -1,0 +1,117 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "srdensenet-pytorch"
+version = "0.1.0"
+description = "Image super-resolution with SRDenseNet in PyTorch."
+readme = "README.md"
+requires-python = "==3.13.*"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Larry" }]
+keywords = ["super-resolution", "computer-vision", "deep-learning", "pytorch", "srdensenet"]
+classifiers = [
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Scientific/Engineering :: Image Processing",
+]
+dependencies = [
+    "numpy",
+    "opencv-python",
+    "PyYAML",
+    "torch>=2.16.0",
+    "torchvision>=0.22",
+]
+
+[project.urls]
+Repository = "https://github.com/Lornatang/srdensenet"
+Documentation = "https://github.com/Lornatang/srdensenet/blob/master/docs/experiments.md"
+Issues = "https://github.com/Lornatang/srdensenet/issues"
+
+[project.scripts]
+srdensenet = "srdensenet.cli:main"
+
+[project.optional-dependencies]
+data = ["datasets>=3", "huggingface-hub", "pyarrow"]
+train = ["srdensenet-pytorch[data]", "tensorboard"]
+cpu = ["torch", "torchvision"]
+cu132 = ["torch", "torchvision"]
+
+[dependency-groups]
+build = ["build", "PyYAML"]
+lint = ["ruff>=0.15.18"]
+test = ["pytest"]
+type-check = ["mypy", "types-PyYAML"]
+uv = ["uv"]
+dev = [
+    { include-group = "build" },
+    { include-group = "lint" },
+    { include-group = "test" },
+    { include-group = "type-check" },
+    { include-group = "uv" },
+    "pre-commit",
+    "pytest-cov",
+]
+
+[tool.setuptools.packages.find]
+include = ["srdensenet", "srdensenet.*"]
+
+[tool.setuptools.package-data]
+srdensenet = ["SHA256SUMS", "configs/*.yaml"]
+
+[tool.uv]
+conflicts = [[{ extra = "cpu" }, { extra = "cu132" }]]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cu132", extra = "cu132" },
+    { index = "pytorch-cpu", extra = "cpu" },
+]
+torchvision = [
+    { index = "pytorch-cu132", extra = "cu132" },
+    { index = "pytorch-cpu", extra = "cpu" },
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 150
+target-version = "py313"
+
+[tool.ruff.lint]
+preview = true
+explicit-preview-rules = true
+select = ["E", "F", "I", "UP", "B", "D", "D420", "D421", "DOC201", "DOC202", "DOC402", "DOC403", "N801", "N802"]
+ignore = ["D100", "D104"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.pydoclint]
+ignore-one-line-docstrings = true
+
+[tool.mypy]
+python_version = "3.13"
+ignore_missing_imports = true
+check_untyped_defs = true
+warn_unused_ignores = true
+
+[tool.codespell]
+skip = ".git,.venv,build,dist,results,uv.lock,*.pt,*.pth,*.onnx,*.png,*.jpg,*.jpeg,*.bmp"

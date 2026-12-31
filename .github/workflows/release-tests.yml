@@ -1,0 +1,32 @@
+name: Release tests
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+  schedule:
+    - cron: "17 4 1 * *"
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Verify SRDenseNet (${{ matrix.check }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [default_recipe, release_weights, bundled_example, manifest]
+    env:
+      OMP_NUM_THREADS: "4"
+      SRDENSENET_RELEASE_TESTS: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: python -m pip install --group uv
+      - run: uv sync --locked --no-dev --group test --extra cpu
+      - run: uv run --no-sync python -m pytest -q tests/test_release.py -k "${{ matrix.check }}"

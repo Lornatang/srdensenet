@@ -1,0 +1,90 @@
+name: CI
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - &python
+        id: python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - &install-uv
+        run: python -m pip install --group uv
+      - id: install
+        run: uv sync --locked --only-group lint
+      - run: uv run --no-sync ruff check .
+      - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: uv run --no-sync ruff format --check .
+
+  type-check:
+    name: Type Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - *python
+      - *install-uv
+      - &cache-uv
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/uv-cache
+          key: uv-${{ runner.os }}-${{ github.job }}-${{ steps.python.outputs.python-version }}-${{ hashFiles('uv.lock') }}
+      - run: uv sync --locked --no-dev --group type-check --extra train --extra cpu --python "${{ steps.python.outputs.python-path }}"
+        env:
+          UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
+      - run: uv run --no-sync mypy srdensenet
+
+  test:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      OMP_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v7
+      - *python
+      - *install-uv
+      - *cache-uv
+      - run: uv sync --locked --no-dev --group test --extra train --extra cpu --python "${{ steps.python.outputs.python-path }}"
+        env:
+          UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
+      - run: uv run --no-sync python -m pytest -q
+
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - *python
+      - *install-uv
+      - run: uv sync --locked --only-group build
+      - run: uv run --no-sync python -m build
+      - name: Verify installed CLI and recipes outside the checkout
+        run: |
+          uv pip install --no-deps dist/*.whl
+          export PATH="$PWD/.venv/bin:$PATH"
+          cd "$RUNNER_TEMP"
+          srdensenet --help
+          python -I - <<'PY'
+          from srdensenet import load_config
+          from srdensenet.utils.files import SHA256, WEIGHTS
+
+          assert len(SHA256) == 64 and WEIGHTS.name == "srdensenet-x4.pt"
+          recipe = load_config("srdensenet-x4")
+          assert recipe.model.upscale_factor == 4 and recipe.data.patch_size == 100
+          assert recipe.data.train.dataset == "ChangyuLiu/DIV2K"
+          assert len(recipe.evaluation.benchmarks) == 4
+          PY

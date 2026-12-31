@@ -1,0 +1,63 @@
+model:
+  upscale_factor: 3
+  channels: 128
+  growth_channels: 16
+  num_blocks: 8
+  initial_weights: null
+
+data:
+  train:
+    dataset: ChangyuLiu/DIV2K
+    split: train
+    revision: 8610795f2867a6b9a0cacef5c7c2c8da2553f380
+  hr_prefix: DIV2K_train_HR/
+  expected_count: 800
+  patch_size: 96
+  batch_size: 32
+  workers: 4
+  prefetch_factor: 2
+  validation_batch_size: 1
+
+train:
+  epochs: 90
+  seed: 0
+  ema_decay: null
+  ema_buffers: false
+  amp: true
+  log_interval: 100
+
+optimizer:
+  lr: 0.0001
+  betas: [0.9, 0.999]
+  eps: 1.0e-8
+  weight_decay: 0.0
+  milestones: [30]
+  gamma: 0.1
+
+loss:
+  pixel: 1.0
+
+evaluation:
+  paper: false
+  selection_metric: psnr
+  benchmarks:
+  - dataset: ChangyuLiu/Set5
+    degradation: bicubic
+    expected_count: 5
+    split: test
+    revision: dc763738f41206a7f195831e50f0cf16a4abd051
+  - dataset: ChangyuLiu/Set14
+    degradation: bicubic
+    expected_count: 14
+    split: test
+    revision: 8dda982e72f45629547286319c2d10c7fd393d53
+  - dataset: ChangyuLiu/BSD100
+    degradation: bicubic
+    expected_count: 100
+    split: test
+    revision: fd7f0f514e6ca10583505ecafc6af7e74d4d6af0
+  - dataset: ChangyuLiu/Urban100
+    degradation: bicubic
+    expected_count: 100
+    split: test
+    revision: 3b4ac9d19852fabf3463b1fa479fd6d29ae2add5
