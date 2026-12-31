@@ -86,11 +86,18 @@ chroma from the bicubic-upsampled LR input. The overall mean gives each benchmar
 
 ### Benchmark results
 
-This README does not claim benchmark scores that were not measured in the refactored pipeline.
-The previous flat project reported Set5 and Set14 PSNR values under its own dataset layout and resize
-pipeline; they are retained for provenance only in the
-[experiment notes](docs/experiments.md#legacy-results). Run `srdensenet evaluate` to produce scores
-with the protocol above and the released weights.
+**Measured results.** These scores use the [v1.0.0 SRDenseNet x4 weights][release] and full-image FP32
+inference on GitHub Actions (`ubuntu-latest`, 4 CPU threads). The evaluator uses stored bicubic pairs,
+crops `scale` pixels from each edge, scores BT.601 luminance against the Y reference, and leaves
+predictions in floating point. Each cell shows **PSNR (dB) / SSIM**. Higher is better for both metrics.
+Each dataset mean is the average of per-image scores.
+
+| Model | Scale | Set5 | Set14 | BSD100 | Urban100 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| SRDenseNet | 4× | 31.78 / 0.8904 | 28.46 / 0.7773 | 27.47 / 0.7317 | 25.85 / 0.7767 |
+
+The legacy table from the previous flat project is retained in the
+[experiment notes](docs/experiments.md#legacy-results) for provenance.
 
 ## Train
 

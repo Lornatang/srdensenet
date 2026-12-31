@@ -28,5 +28,5 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m pip install --group uv
-      - run: uv sync --locked --no-dev --group test --extra cpu
+      - run: uv sync --locked --no-dev --group test --extra data --extra cpu
       - run: uv run --no-sync python -m pytest -q tests/test_release.py -k "${{ matrix.check }}"

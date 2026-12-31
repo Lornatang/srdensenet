@@ -168,7 +168,8 @@ print(evaluate("srdensenet-x4", datasets=["Set5"])["datasets"])
 
 The evaluator uses full-image FP32 inference. Use `--datasets Set5` to select a single benchmark.
 `--output` writes one directory per benchmark with reconstructed RGB images. The predictor's CUDA autocast,
-aligned tiling and batch mode are separate deployment options.
+aligned tiling and batch mode are separate deployment options. Measured results for the v1.0.0 weights are
+listed in the [README benchmark table](../README.md#benchmark-results).
 
 - Convert the LR RGB input to limited-range BT.601 Y and run one forward pass in evaluation mode. Clip the
   predicted Y to [0, 1]. With `--paper`, round the prediction to 8-bit levels before scoring.
