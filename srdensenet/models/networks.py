@@ -65,7 +65,7 @@ class _UpsampleBlock(nn.Module):
     """Upsample with one transposed convolution and ReLU."""
 
     def __init__(self, channels: int, upscale_factor: int) -> None:
-        """Build a stride-equal-kernel transposed convolution.
+        """Build a transposed convolution with edge padding and output padding.
 
         Args:
             channels: Number of feature channels.
@@ -73,7 +73,7 @@ class _UpsampleBlock(nn.Module):
         """
         super().__init__()
         self.upsample_block = nn.Sequential(
-            nn.ConvTranspose2d(channels, channels, (upscale_factor, upscale_factor), (upscale_factor, upscale_factor), (0, 0)),
+            nn.ConvTranspose2d(channels, channels, 3, upscale_factor, 1, upscale_factor - 1),
             nn.ReLU(True),
         )
 
@@ -93,8 +93,8 @@ class SRDenseNet(nn.Module):
     """Reconstruct luminance with the SRDenseNet dense skip-connection network.
 
     The default construction matches the published eight-block, 16-growth-channel
-    architecture. State-dict namespaces follow the original implementation so legacy
-    checkpoints load without key changes.
+    architecture. The state-dict uses the conv1, dcb1..8, conv2, upsampling and
+    conv3 namespaces.
 
     Attributes:
         architecture (dict[str, int]): Network dimensions saved with exported weights.
@@ -142,7 +142,7 @@ class SRDenseNet(nn.Module):
         self.receptive_field_radius = 8 * num_blocks + 2
         self.conv1 = nn.Sequential(nn.Conv2d(in_channels, channels, (3, 3), (1, 1), (1, 1)), nn.ReLU(True))
         for index in range(num_blocks):
-            # Store each block under dcbN so the original state-dict namespaces stay unchanged.
+            # Store each block under dcbN for stable state-dict namespaces.
             in_width = channels + index * 8 * growth_channels
             setattr(self, f"dcb{index + 1}", nn.Sequential(_DenseConvBlock(in_width, growth_channels)))
         fusion_in = channels + num_blocks * 8 * growth_channels
@@ -175,8 +175,8 @@ class SRDenseNet(nn.Module):
         features = out
         for index in range(self.architecture["num_blocks"]):
             block = getattr(self, f"dcb{index + 1}")
-            features = torch.cat([block(features), features], 1)
-        out = self.conv2(features)
+            features = torch.cat([features, block(features)], 1)
+        out = torch.relu(self.conv2(features))
         out = self.upsampling(out)
         return self.conv3(out)
 

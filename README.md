@@ -44,8 +44,8 @@ against the [manifest packaged with the code](srdensenet/SHA256SUMS). Verified d
 download or cached file stops before deserialization.
 
 The released `srdensenet-x4.pt` uses the same standalone `kind=srdensenet.model.v1` format as this project's
-training exports, with explicit architecture and parameters. Legacy state-dict namespaces such as `conv1.0.*`,
-`dcb1.0.conv1.*`, `conv2.*`, `upsampling.0.upsample_block.0.*` and `conv3.*` are preserved. The weights can
+training exports, with explicit architecture and parameters. The state-dict uses namespaces such as `conv1.0.*`,
+`dcb1.0.conv1.*`, `conv2.*`, `upsampling.0.upsample_block.0.*` and `conv3.*`. The weights can
 initialize a new 4× training run with `--initial-weights results/pretrained_models/srdensenet-x4.pt`.
 Training exports `model.pt`, `best.pt`, `best_psnr.pt` and `best_ssim.pt` in the same format.
 

@@ -34,11 +34,11 @@ def test_model_scales_and_gradients(scale):
     assert all(p.grad is not None and p.grad.isfinite().all() for p in model.parameters())
 
 
-def test_default_architecture_matches_original():
-    """Keep the original default layer shapes, namespaces and parameter count."""
+def test_default_architecture_shapes_and_namespaces():
+    """Expose the default layer shapes, namespaces and parameter count."""
     model = SRDenseNet()
     keys = model.state_dict()
-    assert len(keys) == 138 and sum(p.numel() for p in model.parameters()) == 2_004_225
+    assert len(keys) == 138 and sum(p.numel() for p in model.parameters()) == 2_659_585
     assert model.architecture == {
         "in_channels": 1,
         "out_channels": 1,
@@ -52,8 +52,8 @@ def test_default_architecture_matches_original():
     assert keys["dcb1.0.conv1.weight"].shape == (16, 128, 3, 3)
     assert keys["dcb8.0.conv8.weight"].shape == (16, 112, 3, 3)
     assert keys["conv2.weight"].shape == (256, 1152, 1, 1)
-    assert keys["upsampling.0.upsample_block.0.weight"].shape == (256, 256, 2, 2)
-    assert keys["upsampling.1.upsample_block.0.weight"].shape == (256, 256, 2, 2)
+    assert keys["upsampling.0.upsample_block.0.weight"].shape == (256, 256, 3, 3)
+    assert keys["upsampling.1.upsample_block.0.weight"].shape == (256, 256, 3, 3)
     assert keys["conv3.weight"].shape == (1, 256, 3, 3)
     for name in (
         "conv1.0.bias",
@@ -66,20 +66,21 @@ def test_default_architecture_matches_original():
         assert name in keys
 
 
-@pytest.mark.parametrize("scale,blocks,kernel", [(2, 1, 2), (3, 1, 3), (4, 2, 2), (8, 3, 2)])
-def test_upsampling_structure(scale, blocks, kernel):
+@pytest.mark.parametrize("scale,blocks,stride", [(2, 1, 2), (3, 1, 3), (4, 2, 2), (8, 3, 2)])
+def test_upsampling_structure(scale, blocks, stride):
     """Use transposed-convolution blocks matching each supported factor.
 
     Args:
         scale (int): Upscaling factor.
         blocks (int): Number of transposed convolution blocks.
-        kernel (int): Kernel and stride of each block.
+        stride (int): Stride of each block; every block uses a 3x3 kernel.
     """
     model = SRDenseNet(channels=4, growth_channels=1, num_blocks=1, upscale_factor=scale)
     assert len(model.upsampling) == blocks
     for block in model.upsampling:
         conv = block.upsample_block[0]
-        assert conv.kernel_size == (kernel, kernel) and conv.stride == (kernel, kernel)
+        assert conv.kernel_size == (3, 3) and conv.stride == (stride, stride)
+        assert conv.padding == (1, 1) and conv.output_padding == (stride - 1, stride - 1)
 
 
 @pytest.mark.parametrize(

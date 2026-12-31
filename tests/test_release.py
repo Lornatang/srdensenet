@@ -43,9 +43,9 @@ def test_release_weights_match_reference():
     model = load_model(path, torch.device("cpu"))
     assert len(model.state_dict()) == 138
     expected = {
-        (1, 8, 10): (630.5628662109375, 0.49262723326683044),
-        (1, 16, 12): (1572.287841796875, 0.5118124485015869),
-        (2, 25, 31): (12486.1875, 0.5034753084182739),
+        (1, 8, 10): (643.7250366210938, 0.5029101967811584),
+        (1, 16, 12): (1622.86767578125, 0.5282772183418274),
+        (2, 25, 31): (13023.1982421875, 0.525128960609436),
     }
     for (batch, height, width), (total, mean) in expected.items():
         torch.manual_seed(123)
