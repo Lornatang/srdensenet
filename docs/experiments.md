@@ -7,12 +7,12 @@ Use `.[data]` for PSNR and SSIM evaluation and `.[train]` for training. Predicti
 
 [srdensenet-x4.yaml](../srdensenet/configs/srdensenet-x4.yaml) and the other scale recipes pin these Hugging Face
 snapshots. Each source specifies its own split. The first run fetches matching Parquet shards under `data/` and
-builds memory-mapped Arrow tables. Keep space for both the original shards and the cache. The DIV2K training split
-alone contains about 8.1 GB of Parquet data.
+builds memory-mapped Arrow tables. Keep space for both the original shards and the cache. The ImageNet training
+split contains 25 Parquet shards of 4,000 RGB JPEGs each, about 11.48 GB in total.
 
 | Dataset | Split | Revision | Selected images |
 | --- | --- | --- | ---: |
-| [DIV2K](https://huggingface.co/datasets/ChangyuLiu/DIV2K/tree/8610795f2867a6b9a0cacef5c7c2c8da2553f380) | train | `8610795f2867a6b9a0cacef5c7c2c8da2553f380` | 800 |
+| [ImageNet](https://huggingface.co/datasets/ChangyuLiu/ImageNet/tree/4c595879ec3803f9f5d8458a6f7f0e9e97d856aa) | train | `4c595879ec3803f9f5d8458a6f7f0e9e97d856aa` | 100,000 |
 | [Set5](https://huggingface.co/datasets/ChangyuLiu/Set5/tree/dc763738f41206a7f195831e50f0cf16a4abd051) | test | `dc763738f41206a7f195831e50f0cf16a4abd051` | 5 |
 | [Set14](https://huggingface.co/datasets/ChangyuLiu/Set14/tree/8dda982e72f45629547286319c2d10c7fd393d53) | test | `8dda982e72f45629547286319c2d10c7fd393d53` | 14 |
 | [BSD100](https://huggingface.co/datasets/ChangyuLiu/BSD100/tree/fd7f0f514e6ca10583505ecafc6af7e74d4d6af0) | test | `fd7f0f514e6ca10583505ecafc6af7e74d4d6af0` | 100 |
@@ -29,12 +29,15 @@ every shard must declare the same total. For example, a single test shard is `da
 
 | Source | Required columns |
 | --- | --- |
-| Training originals | `filename` and `image` |
+| Raw training originals (`column: image`) | `filename` and `image` |
+| Paired training originals (`column: gt`) | `filename`, integer `scale` and `gt` |
 | Stored test pairs | `filename`, integer `scale`, `degradation`, `lr` and `gt` |
 
 Store encoded images in the `bytes` field of each image struct. The reader ignores external paths.
-For custom training originals set `data.hr_prefix` to the required prefix or an empty string and set
-`expected_count` to the number of matching rows.
+Each `data.train` entry sets `column` (`image` or paired `gt`), optional `hr_prefix`, optional
+`expected_count`, and `scale` when `column: gt`. `hr_prefix` filters filenames and `scale` selects
+matching paired rows; every source must yield the declared count. The default recipes use one raw
+training source with an empty `hr_prefix`.
 
 ```shell
 srdensenet evaluate --config srdensenet-x4 --datasets datasets/Set14
@@ -50,10 +53,10 @@ To include a local benchmark during training, append an entry to `evaluation.ben
 
 ### Training and validation
 
-DIV2K has 11,200 rows in the pinned train split. The `DIV2K_train_HR/` prefix selects only the 800 originals.
+The recipes use the ImageNet `train` split with `column: image`, an empty `hr_prefix` and `expected_count: 100000`.
 The sampler draws distinct originals for a global batch, then partitions that batch across processes.
-The run seed, epoch, step and filename determine a repeatable rotation, crop and flip. Each item is an HR RGB
-patch of `data.patch_size` pixels. The model maps low-resolution luminance to high-resolution luminance, so
+The run seed, epoch, step and filename determine a repeatable rotation, crop and flip. Short axes use replicated edge pixels.
+Each item is an HR RGB patch of `data.patch_size` pixels. The model maps low-resolution luminance to high-resolution luminance, so
 `data.patch_size` must be divisible by `model.upscale_factor`; the configuration rejects incompatible pairs
 before loading data.
 
@@ -75,7 +78,7 @@ custom experiment. Use `dataclasses.replace` to change fields in the Python API.
 | Section | Settings |
 | --- | --- |
 | `model` | Scale (2, 3, 4 or 8), 128 base channels, 16 growth channels, 8 dense blocks and optional initial weights. |
-| `data` | Training source, HR prefix, HR patch size, expected count, global batch size, loader workers, prefetch and validation batch size. |
+| `data` | Training source list (column, HR prefix, expected count and optional pair scale), HR patch size, global batch size, loader workers, prefetch and validation batch size. |
 | `train` | Target epochs, seed, log interval, AMP and EMA settings. |
 | `optimizer` | Adam learning rate, betas, epsilon, weight decay, milestones and learning rate multiplier. |
 | `loss` | Weight of the pixel MSE loss on unclipped luminance predictions. |
@@ -83,12 +86,12 @@ custom experiment. Use `dataclasses.replace` to change fields in the Python API.
 
 ### Training protocol
 
-The default 4× recipe matches the original protocol:
+The 4× recipe uses the following settings.
 
-- HR patches: 100 × 100, batch size 32, 800 DIV2K originals (25 full batches per epoch when no remainder is used).
+- HR patches: 100 × 100, batch size 32, 3,125 full batches per epoch.
 - Loss: mean squared error on luminance, `loss.pixel: 1.0`.
 - Optimizer: Adam with `lr: 1e-4`, `betas: [0.9, 0.999]`, `eps: 1e-8`, weight decay 0.
-- Schedule: 90 epochs, MultiStepLR milestone `[30]` with `gamma: 0.1`.
+- The project schedules 90 epochs. MultiStepLR changes the learning rate from 1e-4 to 1e-5 after epoch 30.
 
 The 2×, 3× and 8× recipes keep the same optimizer, loss, epoch budget and schedule, changing only the model scale
 and the divisible HR patch size. `srdensenet-x4.pt` can initialize a new 4× run with
@@ -173,8 +176,8 @@ listed in the [README benchmark table](../README.md#benchmark-results).
 
 - Convert the LR RGB input to limited-range BT.601 Y and run one forward pass in evaluation mode. Clip the
   predicted Y to [0, 1]. With `--paper`, round the prediction to 8-bit levels before scoring.
-- For stored integer scales 2, 3 and 4, use the stored bicubic pairs by default. The 8× recipe and `--paper`
-  generate pairs from the stored GT at the smallest stored scale: crop both axes to a multiple of `scale`, then
+- Use stored bicubic pairs at 2×, 3×, 4× and 8× by default. With `--paper`, use the GT at the
+  smallest stored scale. Crop both axes to a multiple of `scale`, then
   downsample with antialiased cubic filtering to form LR and keep the matching cropped GT.
 - Shave `scale` pixels from each edge of the predicted Y and the GT Y reference.
 - Compute PSNR with peak 255 and MSE offset 1e-8 on 8-bit-scaled float64 values. SSIM uses an 11 × 11

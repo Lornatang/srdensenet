@@ -36,7 +36,7 @@ def _build_gaussian_kernel(device: torch.device) -> torch.Tensor:
     """Build one axis of the separable 11 by 11 SSIM window.
 
     Args:
-        device: Device on which to reuse the double-precision kernel.
+        device (torch.device): Device on which to reuse the double-precision kernel.
 
     Returns:
         torch.Tensor: A normalized Gaussian row with standard deviation 1.5.
@@ -50,10 +50,10 @@ def compute_psnr_ssim(sr: torch.Tensor, gt: torch.Tensor, border: int, y_only: b
     """Measure PSNR and SSIM after optional BT.601 luminance conversion.
 
     Args:
-        sr: Predicted grayscale or RGB images, NCHW in [0, 1].
-        gt: Corresponding ground truth images.
-        border: Pixels removed from each edge before evaluation.
-        y_only: Evaluate luminance for RGB inputs instead of all channels. Defaults to True.
+        sr (torch.Tensor): Predicted grayscale or RGB images, NCHW in [0, 1].
+        gt (torch.Tensor): Corresponding ground truth images.
+        border (int): Pixels removed from each edge before evaluation.
+        y_only (bool): Evaluate luminance for RGB inputs instead of all channels. Defaults to True.
 
     Returns:
         tuple[torch.Tensor, torch.Tensor]: Two vectors of per-image PSNR and SSIM scores.

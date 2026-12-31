@@ -85,6 +85,7 @@ jobs:
           assert len(SHA256) == 64 and WEIGHTS.name == "srdensenet-x4.pt"
           recipe = load_config("srdensenet-x4")
           assert recipe.model.upscale_factor == 4 and recipe.data.patch_size == 100
-          assert recipe.data.train.dataset == "ChangyuLiu/DIV2K"
+          assert [source.dataset for source in recipe.data.train] == ["ChangyuLiu/ImageNet"]
+          assert recipe.data.train[0].split == "train" and recipe.data.train[0].expected_count == 100_000
           assert len(recipe.evaluation.benchmarks) == 4
           PY

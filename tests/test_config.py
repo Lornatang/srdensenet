@@ -12,14 +12,15 @@
 # limitations under the License.
 # ==============================================================================
 from dataclasses import asdict, replace
+from pathlib import Path
 
 import pytest
 import yaml
 
-from srdensenet.config import BenchmarkSource, DataConfig, EvaluationConfig, ModelConfig, load_config
+from srdensenet.config import BenchmarkSource, Config, DataConfig, EvaluationConfig, ModelConfig, TrainingSource, load_config
 
 
-def test_recipe_defaults():
+def test_recipe_defaults() -> None:
     """Pin the training protocol and Hub snapshots."""
     cfg = load_config()
     assert (cfg.model.upscale_factor, cfg.model.channels, cfg.model.growth_channels, cfg.model.num_blocks) == (4, 128, 16, 8)
@@ -32,8 +33,17 @@ def test_recipe_defaults():
         "growth_channels": 16,
         "num_blocks": 8,
     }
-    assert (cfg.data.train.dataset, cfg.data.hr_prefix, cfg.data.expected_count) == ("ChangyuLiu/DIV2K", "DIV2K_train_HR/", 800)
-    assert cfg.data.train.revision == "8610795f2867a6b9a0cacef5c7c2c8da2553f380"
+    assert len(cfg.data.train) == 1
+    source = cfg.data.train[0]
+    assert (source.dataset, source.split, source.revision, source.column, source.hr_prefix, source.expected_count, source.scale) == (
+        "ChangyuLiu/ImageNet",
+        "train",
+        "4c595879ec3803f9f5d8458a6f7f0e9e97d856aa",
+        "image",
+        "",
+        100_000,
+        None,
+    )
     assert (cfg.train.epochs, cfg.train.seed, cfg.train.ema_decay, cfg.train.ema_buffers, cfg.train.amp, cfg.train.log_interval) == (
         90,
         0,
@@ -55,13 +65,13 @@ def test_recipe_defaults():
     assert [s.name for s in cfg.evaluation.benchmarks] == ["Set5", "Set14", "BSD100", "Urban100"]
     assert [s.expected_count for s in cfg.evaluation.benchmarks] == [5, 14, 100, 100]
     assert all(s.degradation == "bicubic" and s.split == "test" for s in cfg.evaluation.benchmarks)
-    assert all(len(s.revision) == 40 for s in (cfg.data.train, *cfg.evaluation.benchmarks))
+    assert all(len(s.revision) == 40 for s in (*cfg.data.train, *cfg.evaluation.benchmarks))
     assert cfg.evaluation.selection_metric == "psnr" and not cfg.evaluation.paper
     assert not cfg.generate_pairs
 
 
 @pytest.mark.parametrize("scale", [2, 3, 4, 8])
-def test_scale_recipes(scale):
+def test_scale_recipes(scale: int) -> None:
     """Provide one recipe per supported scale with aligned HR patches.
 
     Args:
@@ -73,14 +83,14 @@ def test_scale_recipes(scale):
     assert cfg.model.channels == 128 and cfg.model.growth_channels == 16 and cfg.model.num_blocks == 8
     assert cfg.data.patch_size == {2: 100, 3: 96, 4: 100, 8: 96}[scale]
     assert cfg.data.patch_size % scale == 0
-    assert cfg.generate_pairs is (scale == 8)
+    assert not cfg.generate_pairs
     assert cfg.data == replace(base.data, patch_size=cfg.data.patch_size)
     assert cfg.train == base.train and cfg.optimizer == base.optimizer and cfg.loss == base.loss
     assert cfg.evaluation == base.evaluation
     assert load_config(cfg) is cfg
 
 
-def test_recipe_round_trip(tmp_path, sample_config):
+def test_recipe_round_trip(tmp_path: Path, sample_config: Config) -> None:
     """Read all YAML sections, rejecting stale fields and unknown keys.
 
     Args:
@@ -108,7 +118,6 @@ def test_recipe_round_trip(tmp_path, sample_config):
         ("data", "workers", -1),
         ("data", "batch_size", 0),
         ("data", "patch_size", 7),
-        ("data", "expected_count", 0),
         ("model", "upscale_factor", 5),
         ("model", "channels", 0),
         ("model", "growth_channels", 0),
@@ -125,7 +134,7 @@ def test_recipe_round_trip(tmp_path, sample_config):
         ("evaluation", "benchmarks", (BenchmarkSource("x/A"), BenchmarkSource("a"))),
     ],
 )
-def test_invalid_recipe(section, field, value):
+def test_invalid_recipe(section: str, field: str, value: object) -> None:
     """Reject invalid values before loading weights or data.
 
     Args:
@@ -139,7 +148,7 @@ def test_invalid_recipe(section, field, value):
 
 
 @pytest.mark.parametrize("scale,patch_size", [(2, 9), (3, 100), (4, 98), (8, 100)])
-def test_patch_size_must_be_divisible_by_scale(scale, patch_size):
+def test_patch_size_must_be_divisible_by_scale(scale: int, patch_size: int) -> None:
     """Require HR crops whose LR size maps exactly to the target patch.
 
     Args:
@@ -151,7 +160,44 @@ def test_patch_size_must_be_divisible_by_scale(scale, patch_size):
         replace(base, model=replace(base.model, upscale_factor=scale), data=replace(base.data, patch_size=patch_size))
 
 
-def test_resume_settings(sample_config):
+@pytest.mark.parametrize(
+    "kwargs,message",
+    [
+        ({"column": "lr"}, "column"),
+        ({"hr_prefix": 1}, "hr_prefix"),
+        ({"expected_count": 0}, "expected_count"),
+        ({"column": "gt"}, "require scale"),
+        ({"column": "gt", "scale": 1}, "scale"),
+        ({"column": "gt", "scale": 2.0}, "scale"),
+        ({"column": "image", "scale": 2}, "scale requires"),
+    ],
+)
+def test_invalid_training_source(kwargs: dict, message: str) -> None:
+    """Reject invalid training source selections before loading data.
+
+    Args:
+        kwargs (dict): Invalid TrainingSource fields.
+        message (str): Expected validation error fragment.
+    """
+    with pytest.raises(ValueError, match=message):
+        TrainingSource("ChangyuLiu/ImageNet", "train", **kwargs)
+
+
+def test_data_config_requires_valid_sources(sample_config: Config) -> None:
+    """Require at least one uniquely named training source.
+
+    Args:
+        sample_config (Config): Small model, synthetic training originals and two local benchmarks.
+    """
+    source = sample_config.data.train[0]
+    assert replace(sample_config.data, train=source).train == (source,)
+    with pytest.raises(ValueError, match="at least one"):
+        replace(sample_config.data, train=())
+    with pytest.raises(ValueError, match="unique"):
+        replace(sample_config.data, train=(source, source))
+
+
+def test_resume_settings(sample_config: Config) -> None:
     """Allow only operational changes and a new epoch target.
 
     Args:
@@ -159,7 +205,10 @@ def test_resume_settings(sample_config):
     """
     cfg = sample_config
     other = replace(
-        cfg, train=replace(cfg.train, epochs=3, log_interval=4), data=replace(cfg.data, workers=1), model=replace(cfg.model, initial_weights="x.pt")
+        cfg,
+        train=replace(cfg.train, epochs=3, log_interval=4),
+        data=replace(cfg.data, workers=1),
+        model=replace(cfg.model, initial_weights="x.pt"),
     )
     assert cfg.build_resume_settings() == other.build_resume_settings()
     assert cfg.build_resume_settings() != replace(cfg, optimizer=replace(cfg.optimizer, lr=1e-3)).build_resume_settings()
@@ -169,7 +218,7 @@ def test_resume_settings(sample_config):
     )
 
 
-def test_model_defaults_and_validation():
+def test_model_defaults_and_validation() -> None:
     """Expose fixed luminance channels and validate extra model fields."""
     model = ModelConfig()
     assert model.channels == 128 and model.growth_channels == 16 and model.num_blocks == 8

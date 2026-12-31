@@ -60,7 +60,7 @@ You can also use [local snapshots](docs/experiments.md#local-snapshots).
 
 | Dataset | Split | Use |
 | --- | --- | --- |
-| [ChangyuLiu/DIV2K](https://huggingface.co/datasets/ChangyuLiu/DIV2K) | `train` | 800 training images under `DIV2K_train_HR/` |
+| [ChangyuLiu/ImageNet](https://huggingface.co/datasets/ChangyuLiu/ImageNet) | `train` | 100,000 training images |
 | [ChangyuLiu/Set5](https://huggingface.co/datasets/ChangyuLiu/Set5) | `test` | 5 stored bicubic pairs per scale |
 | [ChangyuLiu/Set14](https://huggingface.co/datasets/ChangyuLiu/Set14) | `test` | 14 stored bicubic pairs per scale |
 | [ChangyuLiu/BSD100](https://huggingface.co/datasets/ChangyuLiu/BSD100) | `test` | 100 stored bicubic pairs per scale |
@@ -78,7 +78,7 @@ srdensenet evaluate --config srdensenet-x4 --datasets Set5 Set14 --output result
 srdensenet evaluate --config srdensenet-x4 --paper
 ```
 
-Integer scales 2×, 3× and 4× use stored bicubic pairs by default. The 8× recipe (and `--paper`) synthesize
+All four scales use stored bicubic pairs by default. Use `--paper` to synthesize
 aligned LR pairs from the stored HR reference. The evaluator crops `scale` pixels from every edge and scores
 reconstructed BT.601 Y against the Y reference with grayscale PSNR/SSIM. `--output` merges predicted Y with
 chroma from the bicubic-upsampled LR input. The overall mean gives each benchmark equal weight. See the
@@ -102,9 +102,9 @@ The legacy table from the previous flat project is retained in the
 ## Train
 
 Recipes are provided for [2×](srdensenet/configs/srdensenet-x2.yaml), [3×](srdensenet/configs/srdensenet-x3.yaml),
-[4×](srdensenet/configs/srdensenet-x4.yaml) and [8×](srdensenet/configs/srdensenet-x8.yaml). The 4× recipe follows
-the original training protocol: 100 × 100 HR patches, batch size 32, mean squared luminance loss, Adam with
-learning rate 1e-4 and betas (0.9, 0.999), 90 epochs and MultiStepLR milestones `[30]` with gamma 0.1.
+[4×](srdensenet/configs/srdensenet-x4.yaml) and [8×](srdensenet/configs/srdensenet-x8.yaml). The 4× recipe uses
+100 × 100 HR patches, a global batch size of 32 and mean squared error on luminance. Adam starts at
+1e-4 with betas (0.9, 0.999). Training runs for 90 epochs, with a tenfold learning rate drop after epoch 30.
 HR patch sizes stay divisible by the upscale factor: the 2× and 4× recipes use 100, while the 3× and 8× recipes
 use 96 so the network output aligns exactly with the target.
 

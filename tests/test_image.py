@@ -11,6 +11,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ==============================================================================
+from pathlib import Path
+
 import cv2
 import numpy as np
 import pytest
@@ -30,7 +32,7 @@ from srdensenet.utils.image import (
 )
 
 
-def test_bgr_file_and_array_round_trip(tmp_path):
+def test_bgr_file_and_array_round_trip(tmp_path: Path) -> None:
     """Keep RGB model inputs and OpenCV BGR outputs consistent.
 
     Args:
@@ -46,7 +48,7 @@ def test_bgr_file_and_array_round_trip(tmp_path):
 
 
 @pytest.mark.parametrize("image", [np.zeros((5, 7), np.uint8), np.zeros((5, 7, 3), np.float32)])
-def test_reject_invalid_bgr_arrays(image):
+def test_reject_invalid_bgr_arrays(image: np.ndarray) -> None:
     """Reject grayscale and floating point inputs before inference.
 
     Args:
@@ -57,7 +59,7 @@ def test_reject_invalid_bgr_arrays(image):
 
 
 @pytest.mark.parametrize("scale", [2, 3, 4, 8])
-def test_bicubic_downsample_matches_individual_images(scale):
+def test_bicubic_downsample_matches_individual_images(scale: int) -> None:
     """Keep batched antialiased downsampling independent per image.
 
     Args:
@@ -70,7 +72,7 @@ def test_bicubic_downsample_matches_individual_images(scale):
 
 
 @pytest.mark.parametrize("scale", [2, 3, 4, 8])
-def test_downsampling_preserves_constants_and_clamps(scale):
+def test_downsampling_preserves_constants_and_clamps(scale: int) -> None:
     """Keep constant luminance exact and clamp bicubic overshoot to [0, 1].
 
     Args:
@@ -85,7 +87,7 @@ def test_downsampling_preserves_constants_and_clamps(scale):
 
 
 @pytest.mark.parametrize("scale", [2, 3, 4, 8])
-def test_bicubic_upsample_shapes(scale):
+def test_bicubic_upsample_shapes(scale: int) -> None:
     """Return exact scale-factor shapes for batched and single images.
 
     Args:
@@ -98,7 +100,7 @@ def test_bicubic_upsample_shapes(scale):
     torch.testing.assert_close(bicubic_upsample(lr[0], scale), up[0])
 
 
-def test_bicubic_resize_and_scale_validation():
+def test_bicubic_resize_and_scale_validation() -> None:
     """Reject malformed sizes, layouts and non-integer factors."""
     with pytest.raises(ValueError):
         bicubic_resize(torch.rand(3, 8, 8), (0, 8))
@@ -113,7 +115,7 @@ def test_bicubic_resize_and_scale_validation():
             bicubic_downsample(torch.rand(3, 8, 8), scale)
 
 
-def test_rgb_to_y_uses_limited_bt601_range():
+def test_rgb_to_y_uses_limited_bt601_range() -> None:
     """Map black and white to 16 and 235 on the 8-bit scale."""
     black, white = torch.zeros(1, 3, 4, 5), torch.ones(1, 3, 4, 5)
     torch.testing.assert_close(rgb_to_y(black), torch.full((1, 1, 4, 5), 16 / 255), rtol=0, atol=1e-7)
@@ -126,7 +128,7 @@ def test_rgb_to_y_uses_limited_bt601_range():
         ycbcr_to_rgb(torch.rand(1, 1, 8, 8))
 
 
-def test_ycbcr_roundtrip_and_luma_replacement():
+def test_ycbcr_roundtrip_and_luma_replacement() -> None:
     """Round-trip YCbCr and replace luminance while preserving chroma."""
     rgb = torch.rand(2, 3, 16, 24)
     ycbcr = rgb_to_ycbcr(rgb)

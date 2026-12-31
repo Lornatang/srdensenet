@@ -20,79 +20,14 @@ import torch
 from torch.nn import functional as F
 
 
-def _validate_resize_scale(scale: int) -> None:
-    """Check an integer resize factor.
-
-    Args:
-        scale (int): Factor applied to both spatial dimensions.
-
-    Raises:
-        ValueError: If the factor is not a positive integer.
-    """
-    if type(scale) is not int or scale < 1:
-        raise ValueError("scale must be a positive integer")
-
-
-def bgr_to_tensor(bgr: np.ndarray | Path, *, normalize: bool = True) -> torch.Tensor:
-    """Convert a BGR array or image file to a CHW RGB tensor.
-
-    Args:
-        bgr: Unsigned 8-bit HWC image in BGR order or a path to decode.
-        normalize: Scale to [0, 1]. Disable to defer conversion until after batching.
-
-    Returns:
-        torch.Tensor: RGB image in CHW order, as normalized float32 or original uint8.
-
-    Raises:
-        ValueError: If OpenCV cannot decode the file or the input is not an 8-bit HWC three-channel image.
-    """
-    if isinstance(bgr, Path):
-        image = cv2.imread(str(bgr), cv2.IMREAD_COLOR)
-        if image is None:
-            raise ValueError(f"Cannot read image: {bgr}")
-        bgr = image
-    if bgr.dtype != np.uint8 or bgr.ndim != 3 or bgr.shape[2] != 3:
-        raise ValueError("Expected an 8-bit BGR image")
-    rgb = torch.from_numpy(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)).permute(2, 0, 1)
-    return rgb.float().div_(255) if normalize else rgb
-
-
-def tensor_to_bgr(image: torch.Tensor) -> np.ndarray:
-    """Convert one CHW RGB prediction to a uint8 BGR array.
-
-    Args:
-        image: CHW RGB prediction in [0, 1].
-
-    Returns:
-        np.ndarray: HWC BGR image rounded and clipped to the 8-bit range.
-    """
-    rgb = image.detach().permute(1, 2, 0).float().mul(255).round().clamp(0, 255).byte().cpu().numpy()
-    return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
-
-
-def save_image(path: Path, bgr: np.ndarray) -> None:
-    """Write one BGR image and surface encoder failures.
-
-    Args:
-        path: Destination path including the file extension.
-        bgr: OpenCV image.
-
-    Raises:
-        OSError: If the parent directory cannot be created or OpenCV reports a failed write.
-    """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if not cv2.imwrite(str(path), bgr):
-        raise OSError(f"Cannot write image: {path}")
-
-
 @lru_cache(maxsize=128)
 def _build_bicubic_kernel(length: int, scale: int, device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
     """Cache antialias weights and reflected indices for one axis.
 
     Args:
-        length: Input length along one axis.
-        scale: Integer reduction factor.
-        device: Device on which to cache the kernel and indices.
+        length (int): Input length along one axis.
+        scale (int): Integer reduction factor.
+        device (torch.device): Device on which to cache the kernel and indices.
 
     Returns:
         tuple[torch.Tensor, torch.Tensor]: Normalized weights and reflected sample indices.
@@ -111,12 +46,49 @@ def _build_bicubic_kernel(length: int, scale: int, device: torch.device) -> tupl
     return weights.to(device), indices.to(device)
 
 
+def _validate_resize_scale(scale: int) -> None:
+    """Check an integer resize factor.
+
+    Args:
+        scale (int): Factor applied to both spatial dimensions.
+
+    Raises:
+        ValueError: If the factor is not a positive integer.
+    """
+    if type(scale) is not int or scale < 1:
+        raise ValueError("scale must be a positive integer")
+
+
+def bgr_to_tensor(bgr: np.ndarray | Path, *, normalize: bool = True) -> torch.Tensor:
+    """Convert a BGR array or image file to a CHW RGB tensor.
+
+    Args:
+        bgr (np.ndarray | Path): Unsigned 8-bit HWC image in BGR order or a path to decode.
+        normalize (bool): Scale to [0, 1]. Disable to defer conversion until after batching.
+
+    Returns:
+        torch.Tensor: RGB image in CHW order, as normalized float32 or original uint8.
+
+    Raises:
+        ValueError: If OpenCV cannot decode the file or the input is not an 8-bit HWC three-channel image.
+    """
+    if isinstance(bgr, Path):
+        image = cv2.imread(str(bgr), cv2.IMREAD_COLOR)
+        if image is None:
+            raise ValueError(f"Cannot read image: {bgr}")
+        bgr = image
+    if bgr.dtype != np.uint8 or bgr.ndim != 3 or bgr.shape[2] != 3:
+        raise ValueError("Expected an 8-bit BGR image")
+    rgb = torch.from_numpy(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)).permute(2, 0, 1)
+    return rgb.float().div_(255) if normalize else rgb
+
+
 def bicubic_downsample(image: torch.Tensor, scale: int) -> torch.Tensor:
     """Downsample RGB images with antialiased bicubic filtering.
 
     Args:
-        image: Normalized CHW image or NCHW batch.
-        scale: Positive integer reduction factor.
+        image (torch.Tensor): Normalized CHW image or NCHW batch.
+        scale (int): Positive integer reduction factor.
 
     Returns:
         torch.Tensor: Low-resolution image clipped to [0, 1] after both filter passes.
@@ -141,9 +113,9 @@ def bicubic_resize(image: torch.Tensor, size: tuple[int, int], *, antialias: boo
     """Resize a normalized CHW image or NCHW batch with bicubic interpolation.
 
     Args:
-        image: Normalized image tensor.
-        size: Target spatial size as (height, width).
-        antialias: Apply antialiasing during downsampling. Defaults to False.
+        image (torch.Tensor): Normalized image tensor.
+        size (tuple[int, int]): Target spatial size as (height, width).
+        antialias (bool): Apply antialiasing during downsampling. Defaults to False.
 
     Returns:
         torch.Tensor: Resized image clipped to [0, 1].
@@ -165,8 +137,8 @@ def bicubic_upsample(image: torch.Tensor, scale: int) -> torch.Tensor:
     """Resize a normalized CHW image or NCHW batch by an integer factor.
 
     Args:
-        image: Normalized image tensor.
-        scale: Positive integer magnification factor.
+        image (torch.Tensor): Normalized image tensor.
+        scale (int): Positive integer magnification factor.
 
     Returns:
         torch.Tensor: Resized image clipped to [0, 1].
@@ -181,11 +153,30 @@ def bicubic_upsample(image: torch.Tensor, scale: int) -> torch.Tensor:
     return bicubic_resize(image, (height * scale, width * scale))
 
 
+def replace_luma(image: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
+    """Replace luminance while keeping chroma from a normalized RGB image.
+
+    Args:
+        image (torch.Tensor): Normalized RGB images of shape (N, 3, H, W).
+        y (torch.Tensor): Replacement luminance of shape (N, 1, H, W) in [0, 1].
+
+    Returns:
+        torch.Tensor: Normalized RGB reconstruction clipped to [0, 1].
+
+    Raises:
+        ValueError: If the shapes are incompatible.
+    """
+    if image.ndim != 4 or image.size(1) != 3 or y.shape != image[:, :1].shape:
+        raise ValueError("Expected matching RGB images and single-channel luminance")
+    ycbcr = rgb_to_ycbcr(image)
+    return ycbcr_to_rgb(torch.cat((y, ycbcr[:, 1:]), dim=1)).clamp_(0, 1)
+
+
 def rgb_to_y(image: torch.Tensor) -> torch.Tensor:
     """Convert normalized RGB images to BT.601 limited-range luminance.
 
     Args:
-        image: RGB images of shape (N, 3, H, W) in [0, 1].
+        image (torch.Tensor): RGB images of shape (N, 3, H, W) in [0, 1].
 
     Returns:
         torch.Tensor: Luminance images of shape (N, 1, H, W) in [16, 235] / 255.
@@ -203,7 +194,7 @@ def rgb_to_ycbcr(image: torch.Tensor) -> torch.Tensor:
     """Convert normalized RGB images to BT.601 YCbCr.
 
     Args:
-        image: RGB images of shape (N, 3, H, W) in [0, 1].
+        image (torch.Tensor): RGB images of shape (N, 3, H, W) in [0, 1].
 
     Returns:
         torch.Tensor: YCbCr images with channels in limited-range 8-bit units divided by 255.
@@ -220,11 +211,39 @@ def rgb_to_ycbcr(image: torch.Tensor) -> torch.Tensor:
     return torch.stack((y, cb, cr), dim=1)
 
 
+def save_image(path: Path, bgr: np.ndarray) -> None:
+    """Write one BGR image and surface encoder failures.
+
+    Args:
+        path (Path): Destination path including the file extension.
+        bgr (np.ndarray): OpenCV image.
+
+    Raises:
+        OSError: If the parent directory cannot be created or OpenCV reports a failed write.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not cv2.imwrite(str(path), bgr):
+        raise OSError(f"Cannot write image: {path}")
+
+
+def tensor_to_bgr(image: torch.Tensor) -> np.ndarray:
+    """Convert one CHW RGB prediction to a uint8 BGR array.
+
+    Args:
+        image (torch.Tensor): CHW RGB prediction in [0, 1].
+
+    Returns:
+        np.ndarray: HWC BGR image rounded and clipped to the 8-bit range.
+    """
+    rgb = image.detach().permute(1, 2, 0).float().mul(255).round().clamp(0, 255).byte().cpu().numpy()
+    return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+
+
 def ycbcr_to_rgb(image: torch.Tensor) -> torch.Tensor:
     """Convert BT.601 YCbCr images to normalized RGB without clipping.
 
     Args:
-        image: YCbCr images of shape (N, 3, H, W) in limited-range units divided by 255.
+        image (torch.Tensor): YCbCr images of shape (N, 3, H, W) in limited-range units divided by 255.
 
     Returns:
         torch.Tensor: RGB images in [0, 1] before clamping.
@@ -242,22 +261,3 @@ def ycbcr_to_rgb(image: torch.Tensor) -> torch.Tensor:
     green = (1.164383 * luminance - 0.391762 * blue_difference - 0.812968 * red_difference) / 255.0
     blue = (1.164383 * luminance + 2.017232 * blue_difference) / 255.0
     return torch.stack((red, green, blue), dim=1)
-
-
-def replace_luma(image: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
-    """Replace luminance while keeping chroma from a normalized RGB image.
-
-    Args:
-        image: Normalized RGB images of shape (N, 3, H, W).
-        y: Replacement luminance of shape (N, 1, H, W) in [0, 1].
-
-    Returns:
-        torch.Tensor: Normalized RGB reconstruction clipped to [0, 1].
-
-    Raises:
-        ValueError: If the shapes are incompatible.
-    """
-    if image.ndim != 4 or image.size(1) != 3 or y.shape != image[:, :1].shape:
-        raise ValueError("Expected matching RGB images and single-channel luminance")
-    ycbcr = rgb_to_ycbcr(image)
-    return ycbcr_to_rgb(torch.cat((y, ycbcr[:, 1:]), dim=1)).clamp_(0, 1)

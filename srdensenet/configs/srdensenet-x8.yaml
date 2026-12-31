@@ -7,11 +7,11 @@ model:
 
 data:
   train:
-    dataset: ChangyuLiu/DIV2K
+  - dataset: ChangyuLiu/ImageNet
     split: train
-    revision: 8610795f2867a6b9a0cacef5c7c2c8da2553f380
-  hr_prefix: DIV2K_train_HR/
-  expected_count: 800
+    revision: 4c595879ec3803f9f5d8458a6f7f0e9e97d856aa
+    column: image
+    expected_count: 100000
   patch_size: 96
   batch_size: 32
   workers: 4

@@ -19,6 +19,14 @@ from torch import nn
 
 from srdensenet.config import SUPPORTED_SCALES
 
+__all__ = [
+    "SRDenseNet",
+    "srdensenet_x2",
+    "srdensenet_x3",
+    "srdensenet_x4",
+    "srdensenet_x8",
+]
+
 
 class _DenseConvBlock(nn.Module):
     """Apply eight densely connected 3x3 convolutions and concatenate their outputs."""
@@ -27,25 +35,25 @@ class _DenseConvBlock(nn.Module):
         """Build eight convolution branches with growing input widths.
 
         Args:
-            in_channels: Number of incoming feature channels.
-            growth_channels: Output channels of each convolution branch.
+            in_channels (int): Number of incoming feature channels.
+            growth_channels (int): Output channels of each convolution branch.
         """
         super().__init__()
-        self.conv1 = nn.Conv2d(in_channels, growth_channels, (3, 3), (1, 1), (1, 1))
-        self.conv2 = nn.Conv2d(growth_channels, growth_channels, (3, 3), (1, 1), (1, 1))
-        self.conv3 = nn.Conv2d(growth_channels * 2, growth_channels, (3, 3), (1, 1), (1, 1))
-        self.conv4 = nn.Conv2d(growth_channels * 3, growth_channels, (3, 3), (1, 1), (1, 1))
-        self.conv5 = nn.Conv2d(growth_channels * 4, growth_channels, (3, 3), (1, 1), (1, 1))
-        self.conv6 = nn.Conv2d(growth_channels * 5, growth_channels, (3, 3), (1, 1), (1, 1))
-        self.conv7 = nn.Conv2d(growth_channels * 6, growth_channels, (3, 3), (1, 1), (1, 1))
-        self.conv8 = nn.Conv2d(growth_channels * 7, growth_channels, (3, 3), (1, 1), (1, 1))
+        self.conv1 = nn.Conv2d(in_channels, growth_channels, (3, 3), stride=(1, 1), padding=(1, 1))
+        self.conv2 = nn.Conv2d(growth_channels, growth_channels, (3, 3), stride=(1, 1), padding=(1, 1))
+        self.conv3 = nn.Conv2d(growth_channels * 2, growth_channels, (3, 3), stride=(1, 1), padding=(1, 1))
+        self.conv4 = nn.Conv2d(growth_channels * 3, growth_channels, (3, 3), stride=(1, 1), padding=(1, 1))
+        self.conv5 = nn.Conv2d(growth_channels * 4, growth_channels, (3, 3), stride=(1, 1), padding=(1, 1))
+        self.conv6 = nn.Conv2d(growth_channels * 5, growth_channels, (3, 3), stride=(1, 1), padding=(1, 1))
+        self.conv7 = nn.Conv2d(growth_channels * 6, growth_channels, (3, 3), stride=(1, 1), padding=(1, 1))
+        self.conv8 = nn.Conv2d(growth_channels * 7, growth_channels, (3, 3), stride=(1, 1), padding=(1, 1))
         self.relu = nn.ReLU(True)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Concatenate the outputs of all eight branches.
 
         Args:
-            x: NCHW features from the previous block.
+            x (torch.Tensor): NCHW features from the previous block.
 
         Returns:
             torch.Tensor: Concatenated branch outputs in channel order.
@@ -68,12 +76,12 @@ class _UpsampleBlock(nn.Module):
         """Build a transposed convolution with edge padding and output padding.
 
         Args:
-            channels: Number of feature channels.
-            upscale_factor: Integer spatial magnification.
+            channels (int): Number of feature channels.
+            upscale_factor (int): Integer spatial magnification.
         """
         super().__init__()
         self.upsample_block = nn.Sequential(
-            nn.ConvTranspose2d(channels, channels, 3, upscale_factor, 1, upscale_factor - 1),
+            nn.ConvTranspose2d(channels, channels, 3, stride=upscale_factor, padding=1, output_padding=upscale_factor - 1),
             nn.ReLU(True),
         )
 
@@ -81,7 +89,7 @@ class _UpsampleBlock(nn.Module):
         """Magnify the feature map.
 
         Args:
-            x: NCHW features at the current resolution.
+            x (torch.Tensor): NCHW features at the current resolution.
 
         Returns:
             torch.Tensor: Upsampled features.
@@ -113,12 +121,12 @@ class SRDenseNet(nn.Module):
         """Register the dense trunk, fusion and transposed-convolution upsampling.
 
         Args:
-            in_channels: Number of luminance input channels.
-            out_channels: Number of reconstructed luminance channels.
-            upscale_factor: Integer upscaling factor of 2, 3, 4 or 8.
-            channels: Width of the first convolution and dense trunk base.
-            growth_channels: Output channels of each dense convolution branch.
-            num_blocks: Number of dense convolution blocks.
+            in_channels (int): Number of luminance input channels.
+            out_channels (int): Number of reconstructed luminance channels.
+            upscale_factor (int): Integer upscaling factor of 2, 3, 4 or 8.
+            channels (int): Width of the first convolution and dense trunk base.
+            growth_channels (int): Output channels of each dense convolution branch.
+            num_blocks (int): Number of dense convolution blocks.
 
         Raises:
             ValueError: If the scale is unsupported or a channel width is not positive.
@@ -127,7 +135,11 @@ class SRDenseNet(nn.Module):
         if type(upscale_factor) is not int or upscale_factor not in SUPPORTED_SCALES:
             raise ValueError(f"upscale_factor must be one of {SUPPORTED_SCALES}")
         for name, value in dict(
-            in_channels=in_channels, out_channels=out_channels, channels=channels, growth_channels=growth_channels, num_blocks=num_blocks
+            in_channels=in_channels,
+            out_channels=out_channels,
+            channels=channels,
+            growth_channels=growth_channels,
+            num_blocks=num_blocks,
         ).items():
             if type(value) is not int or value < 1:
                 raise ValueError(f"{name} must be a positive integer")
@@ -140,14 +152,14 @@ class SRDenseNet(nn.Module):
             num_blocks=num_blocks,
         )
         self.receptive_field_radius = 8 * num_blocks + 2
-        self.conv1 = nn.Sequential(nn.Conv2d(in_channels, channels, (3, 3), (1, 1), (1, 1)), nn.ReLU(True))
+        self.conv1 = nn.Sequential(nn.Conv2d(in_channels, channels, (3, 3), stride=(1, 1), padding=(1, 1)), nn.ReLU(True))
         for index in range(num_blocks):
             # Store each block under dcbN for stable state-dict namespaces.
             in_width = channels + index * 8 * growth_channels
             setattr(self, f"dcb{index + 1}", nn.Sequential(_DenseConvBlock(in_width, growth_channels)))
         fusion_in = channels + num_blocks * 8 * growth_channels
         fusion_channels = channels * 2
-        self.conv2 = nn.Conv2d(fusion_in, fusion_channels, (1, 1), (1, 1), (0, 0))
+        self.conv2 = nn.Conv2d(fusion_in, fusion_channels, (1, 1), stride=(1, 1), padding=(0, 0))
         upsampling = []
         if upscale_factor == 3:
             upsampling.append(_UpsampleBlock(fusion_channels, 3))
@@ -155,13 +167,13 @@ class SRDenseNet(nn.Module):
             for _ in range(int(math.log2(upscale_factor))):
                 upsampling.append(_UpsampleBlock(fusion_channels, 2))
         self.upsampling = nn.Sequential(*upsampling)
-        self.conv3 = nn.Conv2d(fusion_channels, out_channels, (3, 3), (1, 1), (1, 1))
+        self.conv3 = nn.Conv2d(fusion_channels, out_channels, (3, 3), stride=(1, 1), padding=(1, 1))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Map low-resolution luminance to high-resolution luminance.
 
         Args:
-            x: NCHW luminance batch with the configured input channel count.
+            x (torch.Tensor): NCHW luminance batch with the configured input channel count.
 
         Returns:
             torch.Tensor: Unclipped high-resolution luminance predictions.
@@ -185,7 +197,7 @@ def srdensenet_x2(**kwargs: Any) -> SRDenseNet:
     """Build the 2x SRDenseNet with optional constructor overrides.
 
     Args:
-        **kwargs: Additional SRDenseNet constructor arguments.
+        **kwargs (Any): Additional SRDenseNet constructor arguments.
 
     Returns:
         SRDenseNet: Network configured for 2x upsampling.
@@ -197,7 +209,7 @@ def srdensenet_x3(**kwargs: Any) -> SRDenseNet:
     """Build the 3x SRDenseNet with optional constructor overrides.
 
     Args:
-        **kwargs: Additional SRDenseNet constructor arguments.
+        **kwargs (Any): Additional SRDenseNet constructor arguments.
 
     Returns:
         SRDenseNet: Network configured for 3x upsampling.
@@ -209,7 +221,7 @@ def srdensenet_x4(**kwargs: Any) -> SRDenseNet:
     """Build the 4x SRDenseNet with optional constructor overrides.
 
     Args:
-        **kwargs: Additional SRDenseNet constructor arguments.
+        **kwargs (Any): Additional SRDenseNet constructor arguments.
 
     Returns:
         SRDenseNet: Network configured for 4x upsampling.
@@ -221,12 +233,9 @@ def srdensenet_x8(**kwargs: Any) -> SRDenseNet:
     """Build the 8x SRDenseNet with optional constructor overrides.
 
     Args:
-        **kwargs: Additional SRDenseNet constructor arguments.
+        **kwargs (Any): Additional SRDenseNet constructor arguments.
 
     Returns:
         SRDenseNet: Network configured for 8x upsampling.
     """
     return SRDenseNet(upscale_factor=8, **kwargs)
-
-
-__all__ = ["SRDenseNet", "srdensenet_x2", "srdensenet_x3", "srdensenet_x4", "srdensenet_x8"]

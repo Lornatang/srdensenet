@@ -14,6 +14,7 @@
 import hashlib
 import random
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
 import cv2
@@ -34,28 +35,26 @@ class _ParquetDataset(Dataset):
 
     columns: tuple[str, ...]
 
-    def __init__(self, source: DatasetSource):
+    def __init__(self, source: DatasetSource, columns: tuple[str, ...] | None = None) -> None:
         """Validate the split and select the columns required by its dataset.
 
         Args:
             source (DatasetSource): Hub repository or local snapshot and split.
+            columns (tuple[str, ...] | None): Required columns. Defaults to the class attribute.
 
         Raises:
             FileNotFoundError: If the snapshot or the requested split is missing.
             ValueError: If the shard sequence, schema or filenames are invalid.
         """
+        if columns is not None:
+            self.columns = columns
         root = Path(source.dataset)
         revision = None
         if not root.is_dir():
             if not re.fullmatch(r"[\w.-]+/[\w.-]+", source.dataset):
                 raise FileNotFoundError(f"Snapshot directory not found: {root}")
             root = Path(
-                snapshot_download(
-                    source.dataset,
-                    repo_type="dataset",
-                    revision=source.revision,
-                    allow_patterns=[f"data/{source.split}-*.parquet"],
-                )
+                snapshot_download(source.dataset, repo_type="dataset", revision=source.revision, allow_patterns=[f"data/{source.split}-*.parquet"])
             )
             revision = root.name
         elif source.revision is not None:
@@ -95,6 +94,18 @@ class _ParquetDataset(Dataset):
         """
         return len(self.names)
 
+    def fingerprints(self, columns: tuple[str, ...], indices: list[int]) -> set[bytes]:
+        """Identify exact duplicates across splits without decoding every training image.
+
+        Args:
+            columns (tuple[str, ...]): Image columns to compare across splits.
+            indices (list[int]): Selected row indices in the snapshot.
+
+        Returns:
+            set[bytes]: SHA-256 digests of the selected encoded images.
+        """
+        return {hashlib.sha256(self._image_bytes(column, i)).digest() for column in columns for i in indices}
+
     def _image_bytes(self, column: str, index: int) -> bytes:
         """Require the file payload in the snapshot, ignoring external image paths.
 
@@ -112,18 +123,6 @@ class _ParquetDataset(Dataset):
         if not data or not data["bytes"]:
             raise ValueError(f"Missing {column} bytes for {self.names[index]}")
         return data["bytes"]
-
-    def fingerprints(self, columns: tuple[str, ...], indices: list[int]) -> set[bytes]:
-        """Identify exact duplicates across splits without decoding every training image.
-
-        Args:
-            columns (tuple[str, ...]): Image columns to compare across splits.
-            indices (list[int]): Selected row indices in the snapshot.
-
-        Returns:
-            set[bytes]: SHA-256 digests of the selected encoded images.
-        """
-        return {hashlib.sha256(self._image_bytes(column, i)).digest() for column in columns for i in indices}
 
     def _decode_image(self, column: str, index: int) -> np.ndarray:
         """Decode one embedded image without extracting a file.
@@ -148,7 +147,7 @@ class _ParquetDataset(Dataset):
 class BatchSampler(Sampler[list[tuple[int, int, int]]]):
     """Sample distinct originals per global step and divide that batch across ranks."""
 
-    def __init__(self, config: Config, count: int, rank: int, world_size: int):
+    def __init__(self, config: Config, count: int, rank: int, world_size: int) -> None:
         """Keep step identity in each index so persistent workers can replay a resumed run.
 
         Args:
@@ -177,7 +176,7 @@ class BatchSampler(Sampler[list[tuple[int, int, int]]]):
         """
         return self.steps
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[list[tuple[int, int, int]]]:
         """Give every rank the same ordered draws before partitioning.
 
         Yields:
@@ -190,28 +189,58 @@ class BatchSampler(Sampler[list[tuple[int, int, int]]]):
             yield [(i, self.epoch, step) for i in draw[self.rank :: self.world_size]]
 
 
-class TrainingDataset(_ParquetDataset):
-    """Select HR rows only, preserving the image bytes in the memory-mapped Arrow cache."""
+class TrainingDataset(Dataset):
+    """Select HR originals from one or more training sources, preserving the image bytes in Arrow caches."""
 
-    columns = ("filename", "image")
-
-    def __init__(self, config: Config):
-        """Filter mixed DIV2K tracks and verify the number of originals.
+    def __init__(self, config: Config) -> None:
+        """Load each training source, filter its HR rows and verify the number of originals.
 
         Args:
             config (Config): Validated training and evaluation settings.
 
         Raises:
-            ValueError: If the HR selection has duplicate names or the wrong size.
+            ValueError: If a source selects no rows, has duplicate names or the wrong count.
         """
         data = config.data
-        super().__init__(data.train)
-        self.indices = [i for i, n in enumerate(self.names) if n.startswith(data.hr_prefix)]
-        if not self.indices or data.expected_count is not None and len(self) != data.expected_count:
-            raise ValueError(f"Expected {data.expected_count or 'some'} HR images, found {len(self)}")
-        if len({self.names[i].casefold() for i in self.indices}) != len(self):
-            raise ValueError("Duplicate training image name")
-        self.metadata["num_images"] = len(self)
+        self.parts: list[_ParquetDataset] = []
+        self.columns: list[str] = []
+        self.selected: list[list[int]] = []
+        self.samples: list[tuple[int, int]] = []
+        sources_metadata: list[dict] = []
+        seen_names: set[str] = set()
+        for source in data.train:
+            required = ("filename", "image") if source.column == "image" else ("filename", "scale", "gt")
+            part = _ParquetDataset(source, required)
+            if source.column == "gt":
+                factors = part.rows.data.column("scale").to_pylist()
+                indices = [i for i, factor in enumerate(factors) if factor == source.scale]
+            else:
+                indices = list(range(len(part)))
+            if source.hr_prefix:
+                indices = [i for i in indices if part.names[i].startswith(source.hr_prefix)]
+            if not indices or source.expected_count is not None and len(indices) != source.expected_count:
+                raise ValueError(f"{source.name} expected {source.expected_count or 'some'} HR images, found {len(indices)}")
+            for row in indices:
+                name = part.names[row].casefold()
+                if name in seen_names:
+                    raise ValueError("Duplicate training image name")
+                seen_names.add(name)
+            part_index = len(self.parts)
+            self.parts.append(part)
+            self.columns.append(source.column)
+            self.selected.append(indices)
+            self.samples.extend((part_index, row) for row in indices)
+            sources_metadata.append(
+                {
+                    **part.metadata,
+                    "column": source.column,
+                    "hr_prefix": source.hr_prefix,
+                    "scale": source.scale,
+                    "expected_count": source.expected_count,
+                    "num_images": len(indices),
+                }
+            )
+        self.metadata = {"sources": sources_metadata, "num_images": len(self.samples)}
         self.size, self.seed = data.patch_size, config.train.seed
 
     def __len__(self) -> int:
@@ -220,27 +249,28 @@ class TrainingDataset(_ParquetDataset):
         Returns:
             int: Number of matching training originals.
         """
-        return len(self.indices)
+        return len(self.samples)
 
     def __getitem__(self, index: tuple[int, int, int]) -> dict:
         """Sample a repeatable augmented HR crop for the global batch.
+
+        Short axes are padded by repeating the boundary pixels before cropping.
 
         Args:
             index (tuple[int, int, int]): Index of the original, epoch number and global step within the epoch.
 
         Returns:
             dict: Augmented RGB crop and source name.
-
-        Raises:
-            ValueError: If the selected image is smaller than the configured patch.
         """
         i, epoch, step = index
-        row = self.indices[i]
-        name = self.names[row]
+        part_index, row = self.samples[i]
+        part = self.parts[part_index]
+        name = part.names[row]
         rng = random.Random(f"{self.seed}:{epoch}:{step}:{name}")
-        image = np.rot90(self._decode_image("image", row), rng.randrange(4))
-        if min(image.shape[:2]) < self.size:
-            raise ValueError(f"Training image too small for a {self.size} pixel patch")
+        image = np.rot90(part._decode_image(self.columns[part_index], row), rng.randrange(4))
+        h, w = image.shape[:2]
+        if min(h, w) < self.size:
+            image = cv2.copyMakeBorder(image, 0, max(0, self.size - h), left=0, right=max(0, self.size - w), borderType=cv2.BORDER_REPLICATE)
         y, x = rng.randrange(image.shape[0] - self.size + 1), rng.randrange(image.shape[1] - self.size + 1)
         patch = image[y : y + self.size, x : x + self.size]
         if rng.random() < 0.5:
@@ -249,27 +279,16 @@ class TrainingDataset(_ParquetDataset):
             patch = np.fliplr(patch)
         return {"gt": bgr_to_tensor(patch, normalize=False), "name": name}
 
+    def fingerprints(self) -> set[bytes]:
+        """Identify exact duplicates across all training sources and splits.
 
-def prepare_batch(batch: dict, patch_size: int, scale: int, device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
-    """Downsample HR patches to LR RGB, then convert both to BT.601 luminance.
-
-    Args:
-        batch (dict): Collated HR crops in uint8 RGB.
-        patch_size (int): Configured HR patch side in pixels.
-        scale (int): Integer upscaling factor of the network.
-        device (torch.device): Device on which to place the result.
-
-    Returns:
-        tuple[torch.Tensor, torch.Tensor]: Normalized LR and GT luminance batches.
-
-    Raises:
-        ValueError: If the patch is not square or dimensions are not divisible by the scale.
-    """
-    gt = batch["gt"].to(device, non_blocking=True).float().div_(255)
-    if gt.shape[-2:] != (patch_size, patch_size):
-        raise ValueError("Expected square HR patches matching patch_size")
-    lr = bicubic_downsample(gt, scale)
-    return rgb_to_y(lr), rgb_to_y(gt)
+        Returns:
+            set[bytes]: SHA-256 digests of the selected encoded training images.
+        """
+        digests: set[bytes] = set()
+        for part, column, rows in zip(self.parts, self.columns, self.selected, strict=True):
+            digests.update(part.fingerprints((column,), rows))
+        return digests
 
 
 class BenchmarkDataset(_ParquetDataset):
@@ -277,7 +296,7 @@ class BenchmarkDataset(_ParquetDataset):
 
     columns = ("filename", "lr", "gt", "scale", "degradation")
 
-    def __init__(self, source: BenchmarkSource, scale: int, generate_pairs: bool):
+    def __init__(self, source: BenchmarkSource, scale: int, generate_pairs: bool) -> None:
         """Select stored pairs or the highest-coverage HR reference for synthesis.
 
         Args:
@@ -351,15 +370,19 @@ def _initialize_worker(worker_id: int) -> None:
 
 
 def build_training_data(
-    config: Config, device: torch.device, *, rank: int = 0, world_size: int = 1
+    config: Config,
+    device: torch.device,
+    *,
+    rank: int = 0,
+    world_size: int = 1,
 ) -> tuple[DataLoader, dict[str, list[dict]], dict]:
     """Build a sharded training loader and cache full-image pairs by benchmark and shape.
 
     Args:
         config (Config): Recipe defining the training split, validation benchmarks and batch sizes.
         device (torch.device): Target device for the batches.
-        rank (int, optional): Process index within the training group.
-        world_size (int, optional): Number of processes sharing a global batch.
+        rank (int): Process index within the training group.
+        world_size (int): Number of processes sharing a global batch.
 
     Returns:
         tuple[DataLoader, dict[str, list[dict]], dict]: Training loader, cached benchmark batches and
@@ -373,7 +396,7 @@ def build_training_data(
         raise ValueError("Use a valid rank and a global batch_size divisible by world_size")
     train_data = TrainingDataset(config)
     pin = device.type == "cuda"
-    sampler = BatchSampler(config, len(train_data), rank, world_size)
+    sampler = BatchSampler(config, len(train_data), rank, world_size=world_size)
     training = DataLoader(
         train_data,
         batch_sampler=sampler,
@@ -388,7 +411,7 @@ def build_training_data(
 
     validation: dict[str, list[dict]] = {}
     benchmarks = {}
-    originals = train_data.fingerprints(("image",), train_data.indices)
+    originals = train_data.fingerprints()
     for source in config.evaluation.benchmarks:
         dataset = BenchmarkDataset(source, config.model.upscale_factor, config.generate_pairs)
         if originals.intersection(dataset.fingerprints(("gt", "lr"), dataset.indices)):
@@ -408,3 +431,25 @@ def build_training_data(
                     batch["lr"] = batch["lr"].pin_memory()
                 validation[source.name].append(batch)
     return training, validation, {"train": train_data.metadata, "benchmarks": benchmarks}
+
+
+def prepare_batch(batch: dict, patch_size: int, scale: int, device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
+    """Downsample HR patches to LR RGB, then convert both to BT.601 luminance.
+
+    Args:
+        batch (dict): Collated HR crops in uint8 RGB.
+        patch_size (int): Configured HR patch side in pixels.
+        scale (int): Integer upscaling factor of the network.
+        device (torch.device): Device on which to place the result.
+
+    Returns:
+        tuple[torch.Tensor, torch.Tensor]: Normalized LR and GT luminance batches.
+
+    Raises:
+        ValueError: If the patch is not square or dimensions are not divisible by the scale.
+    """
+    gt = batch["gt"].to(device, non_blocking=True).float().div_(255)
+    if gt.shape[-2:] != (patch_size, patch_size):
+        raise ValueError("Expected square HR patches matching patch_size")
+    lr = bicubic_downsample(gt, scale)
+    return rgb_to_y(lr), rgb_to_y(gt)

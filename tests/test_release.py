@@ -29,13 +29,13 @@ from srdensenet.utils.files import RELEASE_URL, download_weights
 pytestmark = pytest.mark.skipif(os.getenv("SRDENSENET_RELEASE_TESTS") != "1", reason="Set SRDENSENET_RELEASE_TESTS=1 to fetch pretrained weights")
 
 
-def test_release_manifest_matches_package():
+def test_release_manifest_matches_package() -> None:
     """Check that manual downloads and the installed CLI use identical checksums."""
     with urlopen(f"{RELEASE_URL}/SHA256SUMS", timeout=30) as response:
         assert response.read() == files("srdensenet").joinpath("SHA256SUMS").read_bytes()
 
 
-def test_release_weights_match_reference():
+def test_release_weights_match_reference() -> None:
     """Check state-dict count and numerical outputs from the released checkpoint."""
     path = download_weights("srdensenet-x4")
     saved = torch.load(path, map_location="cpu", weights_only=True)
@@ -57,7 +57,7 @@ def test_release_weights_match_reference():
         assert y.mean().item() == pytest.approx(mean, abs=1e-5)
 
 
-def test_release_weights_initialize_training():
+def test_release_weights_initialize_training() -> None:
     """Use the released weights as a valid starting point for new training runs."""
     path = download_weights("srdensenet-x4")
     config = load_config()
@@ -67,7 +67,7 @@ def test_release_weights_initialize_training():
     torch.testing.assert_close(model.state_dict(), reference.state_dict(), rtol=0, atol=0)
 
 
-def test_bundled_example():
+def test_bundled_example() -> None:
     """Reproduce the bundled butterfly output with the released weights."""
     predictor = Predictor(download_weights("srdensenet-x4"), device="cpu")
     actual = predictor(Path("assets", "butterfly_lr.png"))
@@ -76,7 +76,7 @@ def test_bundled_example():
     assert np.abs(actual.astype(int) - expected.astype(int)).max() <= 1
 
 
-def test_default_recipe_uses_packaged_benchmarks():
+def test_default_recipe_uses_packaged_benchmarks() -> None:
     """Keep the packaged recipe independent of download caches."""
     config = load_config()
     assert config.name == "srdensenet-x4"
@@ -85,7 +85,7 @@ def test_default_recipe_uses_packaged_benchmarks():
     assert [benchmark.name for benchmark in config.evaluation.benchmarks] == ["Set5", "Set14", "BSD100", "Urban100"]
 
 
-def test_all_scale_recipes_are_aligned():
+def test_all_scale_recipes_are_aligned() -> None:
     """Check that every packaged scale has a divisible HR patch size."""
     for scale, patch_size in ((2, 100), (3, 96), (4, 100), (8, 96)):
         config = load_config(f"srdensenet-x{scale}")

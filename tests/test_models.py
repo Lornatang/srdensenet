@@ -11,6 +11,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ==============================================================================
+from collections.abc import Callable
+
 import pytest
 import torch
 
@@ -18,7 +20,7 @@ from srdensenet.models.networks import SRDenseNet, srdensenet_x2, srdensenet_x3,
 
 
 @pytest.mark.parametrize("scale", [2, 3, 4, 8])
-def test_model_scales_and_gradients(scale):
+def test_model_scales_and_gradients(scale: int) -> None:
     """Map LR luminance to the exact integer multiple with finite gradients.
 
     Args:
@@ -34,7 +36,7 @@ def test_model_scales_and_gradients(scale):
     assert all(p.grad is not None and p.grad.isfinite().all() for p in model.parameters())
 
 
-def test_default_architecture_shapes_and_namespaces():
+def test_default_architecture_shapes_and_namespaces() -> None:
     """Expose the default layer shapes, namespaces and parameter count."""
     model = SRDenseNet()
     keys = model.state_dict()
@@ -67,7 +69,7 @@ def test_default_architecture_shapes_and_namespaces():
 
 
 @pytest.mark.parametrize("scale,blocks,stride", [(2, 1, 2), (3, 1, 3), (4, 2, 2), (8, 3, 2)])
-def test_upsampling_structure(scale, blocks, stride):
+def test_upsampling_structure(scale: int, blocks: int, stride: int) -> None:
     """Use transposed-convolution blocks matching each supported factor.
 
     Args:
@@ -84,9 +86,10 @@ def test_upsampling_structure(scale, blocks, stride):
 
 
 @pytest.mark.parametrize(
-    "kwargs", [{"upscale_factor": 5}, {"upscale_factor": True}, {"channels": 0}, {"growth_channels": 0}, {"num_blocks": 0}, {"in_channels": 0}]
+    "kwargs",
+    [{"upscale_factor": 5}, {"upscale_factor": True}, {"channels": 0}, {"growth_channels": 0}, {"num_blocks": 0}, {"in_channels": 0}],
 )
-def test_reject_invalid_constructor(kwargs):
+def test_reject_invalid_constructor(kwargs: dict) -> None:
     """Reject unsupported scales and nonpositive widths.
 
     Args:
@@ -97,7 +100,7 @@ def test_reject_invalid_constructor(kwargs):
 
 
 @pytest.mark.parametrize("image", [torch.rand(1, 3, 8, 8), torch.rand(1, 1, 8), torch.rand(1, 1, 8, 8, 1)])
-def test_reject_invalid_input_layout(image):
+def test_reject_invalid_input_layout(image: torch.Tensor) -> None:
     """Reject non-NCHW or wrong-channel inputs before the convolution stack.
 
     Args:
@@ -108,8 +111,13 @@ def test_reject_invalid_input_layout(image):
 
 
 @pytest.mark.parametrize("factory,scale", [(srdensenet_x2, 2), (srdensenet_x3, 3), (srdensenet_x4, 4), (srdensenet_x8, 8)])
-def test_legacy_factory_names_and_scale(factory, scale):
-    """Keep the original srdensenet_xN factory names and default channels."""
+def test_legacy_factory_names_and_scale(factory: Callable[..., torch.nn.Module], scale: int) -> None:
+    """Keep the original srdensenet_xN factory names and default channels.
+
+    Args:
+        factory (Callable[..., torch.nn.Module]): Model constructor for this scale.
+        scale (int): Upscaling factor under test.
+    """
     model = factory()
     assert isinstance(model, SRDenseNet) and model.architecture["upscale_factor"] == scale
     assert model.architecture["in_channels"] == model.architecture["out_channels"] == 1
@@ -118,7 +126,7 @@ def test_legacy_factory_names_and_scale(factory, scale):
     assert override.architecture["channels"] == 4 and override.architecture["upscale_factor"] == scale
 
 
-def test_state_dict_round_trip():
+def test_state_dict_round_trip() -> None:
     """Restore every parameter and preserve deterministic predictions."""
     torch.manual_seed(11)
     model = SRDenseNet(channels=8, growth_channels=2, num_blocks=2, upscale_factor=2).eval()

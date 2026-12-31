@@ -46,15 +46,15 @@ class Predictor:
         batch_size: int = 1,
         tile_size: int | None = None,
         tile_overlap: int | None = None,
-    ):
+    ) -> None:
         """Load the generator for full-image or tiled prediction.
 
         Args:
-            weights: Released weights or a standalone trained model.
-            device: CPU, CUDA or automatic selection.
-            batch_size: Maximum number of folder images per batch.
-            tile_size: Size of each tile's central LR region.
-            tile_overlap: Context on each side in LR pixels. Defaults to the receptive-field radius.
+            weights (str | Path): Released weights or a standalone trained model.
+            device (str): CPU, CUDA or automatic selection.
+            batch_size (int): Maximum number of folder images per batch.
+            tile_size (int | None): Size of each tile's central LR region.
+            tile_overlap (int | None): Context on each side in LR pixels. Defaults to the receptive-field radius.
 
         Raises:
             ValueError: If the tiling settings are invalid or batch_size is not positive.
@@ -72,26 +72,6 @@ class Predictor:
         self.tile_overlap = tile_overlap if tile_overlap is not None else self.model.receptive_field_radius
         if self.device.type == "cuda":
             torch.nn.utils.convert_conv2d_weight_memory_format(self.model, torch.channels_last)
-
-    @torch.inference_mode()
-    def _predict_batch(self, images: list[torch.Tensor]) -> list[np.ndarray]:
-        """Run matching shapes together and convert predictions to uint8 BGR arrays.
-
-        Args:
-            images (list[torch.Tensor]): Equal-size CHW RGB inputs in [0, 1].
-
-        Returns:
-            list[np.ndarray]: Reconstructed uint8 BGR predictions matching the input order.
-        """
-        batch = torch.stack(images).to(self.device)
-        lr_y = rgb_to_y(batch)
-        if self.device.type == "cuda":
-            lr_y = lr_y.contiguous(memory_format=torch.channels_last)
-        with torch.autocast(self.device.type, enabled=self.device.type == "cuda"):
-            sr_y = self.model(lr_y).clamp_(0, 1)
-        sr_y = sr_y.float()
-        reconstruction = replace_luma(bicubic_upsample(batch, self.scale), sr_y)
-        return [tensor_to_bgr(image) for image in reconstruction]
 
     def __call__(self, image: np.ndarray | Path) -> np.ndarray:
         """Upscale one image, using overlapping tiles when configured.
@@ -159,3 +139,23 @@ class Predictor:
                 outputs = self._predict_batch([tensor for _, tensor in group])
                 for (path, _), result in zip(group, outputs, strict=True):
                     save_image(Path(output, path.name), result)
+
+    @torch.inference_mode()
+    def _predict_batch(self, images: list[torch.Tensor]) -> list[np.ndarray]:
+        """Run matching shapes together and convert predictions to uint8 BGR arrays.
+
+        Args:
+            images (list[torch.Tensor]): Equal-size CHW RGB inputs in [0, 1].
+
+        Returns:
+            list[np.ndarray]: Reconstructed uint8 BGR predictions matching the input order.
+        """
+        batch = torch.stack(images).to(self.device)
+        lr_y = rgb_to_y(batch)
+        if self.device.type == "cuda":
+            lr_y = lr_y.contiguous(memory_format=torch.channels_last)
+        with torch.autocast(self.device.type, enabled=self.device.type == "cuda"):
+            sr_y = self.model(lr_y).clamp_(0, 1)
+        sr_y = sr_y.float()
+        reconstruction = replace_luma(bicubic_upsample(batch, self.scale), sr_y)
+        return [tensor_to_bgr(image) for image in reconstruction]

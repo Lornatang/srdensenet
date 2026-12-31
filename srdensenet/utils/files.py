@@ -27,6 +27,31 @@ SHA256, FILENAME = files("srdensenet").joinpath("SHA256SUMS").read_text(encoding
 WEIGHTS = PRETRAINED_DIR / FILENAME
 
 
+def download_weights(model: str) -> Path:
+    """Cache and verify the released SRDenseNet inference model.
+
+    Args:
+        model (str): Model name accepted by the download command.
+
+    Returns:
+        Path: Path to the verified local model file.
+
+    Raises:
+        ValueError: If the name is unknown or a checksum fails.
+    """
+    if model != MODEL_NAME:
+        raise ValueError(f"Unknown model: {model}")
+    if WEIGHTS.is_file():
+        verify_weights(WEIGHTS.read_bytes())
+        return WEIGHTS
+    with urlopen(f"{RELEASE_URL}/{WEIGHTS.name}", timeout=90) as response:
+        payload = response.read()
+    verify_weights(payload)
+    with stage_output_file(WEIGHTS) as temporary:
+        temporary.write_bytes(payload)
+    return WEIGHTS
+
+
 @contextmanager
 def stage_output_file(path: Path) -> Iterator[Path]:
     """Replace a destination only after its temporary sibling is closed successfully.
@@ -58,28 +83,3 @@ def verify_weights(payload: bytes) -> None:
     """
     if hashlib.sha256(payload).hexdigest() != SHA256:
         raise ValueError(f"SHA-256 mismatch for {WEIGHTS.name}")
-
-
-def download_weights(model: str) -> Path:
-    """Cache and verify the released SRDenseNet inference model.
-
-    Args:
-        model (str): Model name accepted by the download command.
-
-    Returns:
-        Path: Path to the verified local model file.
-
-    Raises:
-        ValueError: If the name is unknown or a checksum fails.
-    """
-    if model != MODEL_NAME:
-        raise ValueError(f"Unknown model: {model}")
-    if WEIGHTS.is_file():
-        verify_weights(WEIGHTS.read_bytes())
-        return WEIGHTS
-    with urlopen(f"{RELEASE_URL}/{WEIGHTS.name}", timeout=90) as response:
-        payload = response.read()
-    verify_weights(payload)
-    with stage_output_file(WEIGHTS) as temporary:
-        temporary.write_bytes(payload)
-    return WEIGHTS

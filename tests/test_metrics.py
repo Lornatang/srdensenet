@@ -19,7 +19,7 @@ import torch
 from srdensenet.metrics.quality import compute_psnr_ssim
 
 
-def test_grayscale_metrics_preserve_per_image_scores_and_negative_ssim():
+def test_grayscale_metrics_preserve_per_image_scores_and_negative_ssim() -> None:
     """Return per-image grayscale PSNR/SSIM and keep negative SSIM values."""
     tiles = torch.arange(64) // 4
     gt = (((tiles[:, None] + tiles) % 2).float().expand(2, 1, 64, 64)).contiguous()
@@ -32,8 +32,12 @@ def test_grayscale_metrics_preserve_per_image_scores_and_negative_ssim():
 
 
 @pytest.mark.parametrize("y_only", [True, False])
-def test_ssim_matches_luminance_term_on_constant_images(y_only):
-    """Match analytic SSIM for constant images across both color modes."""
+def test_ssim_matches_luminance_term_on_constant_images(y_only: bool) -> None:
+    """Match analytic SSIM for constant images across both color modes.
+
+    Args:
+        y_only (bool): Whether to score only luminance.
+    """
     levels = torch.arange(1, 256, dtype=torch.float32).view(-1, 1, 1, 1)
     sr = levels.expand(-1, 3, 16, 16)
     _, ssim = compute_psnr_ssim(sr / 255, (sr - 1) / 255, border=0, y_only=y_only)
@@ -46,7 +50,7 @@ def test_ssim_matches_luminance_term_on_constant_images(y_only):
     torch.testing.assert_close(ssim.double(), expected, atol=1e-7, rtol=0)
 
 
-def test_psnr_excludes_border_and_uses_bt601():
+def test_psnr_excludes_border_and_uses_bt601() -> None:
     """Exclude the configured border and apply BT.601 luminance weights."""
     gt = torch.zeros(1, 3, 32, 32)
     sr = gt.clone()
@@ -56,7 +60,7 @@ def test_psnr_excludes_border_and_uses_bt601():
     assert psnr.item() == pytest.approx(-20 * torch.log10(torch.tensor(65.481 / 255)).item(), abs=1e-4)
 
 
-def test_single_channel_metrics_and_validation():
+def test_single_channel_metrics_and_validation() -> None:
     """Score single-channel luminance and reject invalid metric inputs."""
     gt = torch.zeros(2, 1, 24, 24)
     sr = torch.zeros(2, 1, 24, 24)
@@ -75,7 +79,7 @@ def test_single_channel_metrics_and_validation():
         compute_psnr_ssim(torch.zeros(1, 1, 16, 16), torch.zeros(1, 1, 16, 16), border=-1)
 
 
-def test_border_is_shaved_per_axis():
+def test_border_is_shaved_per_axis() -> None:
     """Crop equal borders from each edge and report finite scores."""
     gt = torch.zeros(1, 1, 24, 26)
     sr = gt.clone()
