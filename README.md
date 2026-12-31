@@ -19,14 +19,14 @@ git clone https://github.com/Lornatang/srdensenet.git
 cd srdensenet
 python -m pip install -e .
 srdensenet download srdensenet-x4
-srdensenet predict --input assets/srdensenet_lr.png --output results/srdensenet-x4.png
+srdensenet predict --input assets/butterfly_lr.png --output results/butterfly-x4.png
 ```
 
 <table>
 <tr><th>Input (64 × 64)</th><th>SRDenseNet 4× (256 × 256)</th></tr>
 <tr>
-<td><img src="assets/srdensenet_lr.png" width="180" alt="Low-resolution butterfly input"></td>
-<td><img src="assets/srdensenet_sr.png" width="180" alt="SRDenseNet output at 4×"></td>
+<td><img src="assets/butterfly_lr.png" width="180" alt="Low-resolution butterfly photograph"></td>
+<td><img src="assets/butterfly_sr.png" width="180" alt="SRDenseNet output of the butterfly photograph at 4×"></td>
 </tr>
 </table>
 
@@ -82,9 +82,15 @@ Integer scales 2×, 3× and 4× use stored bicubic pairs by default. The 8× rec
 aligned LR pairs from the stored HR reference. The evaluator crops `scale` pixels from every edge and scores
 reconstructed BT.601 Y against the Y reference with grayscale PSNR/SSIM. `--output` merges predicted Y with
 chroma from the bicubic-upsampled LR input. The overall mean gives each benchmark equal weight. See the
-[evaluation protocol](docs/experiments.md#evaluation-protocol). Legacy results from the previous flat project are
-recorded in the [experiment notes](docs/experiments.md#legacy-results); this release does not add a new
-benchmark table.
+[evaluation protocol](docs/experiments.md#evaluation-protocol).
+
+### Benchmark results
+
+This README does not claim benchmark scores that were not measured in the refactored pipeline.
+The previous flat project reported Set5 and Set14 PSNR values under its own dataset layout and resize
+pipeline; they are retained for provenance only in the
+[experiment notes](docs/experiments.md#legacy-results). Run `srdensenet evaluate` to produce scores
+with the protocol above and the released weights.
 
 ## Train
 
@@ -127,7 +133,7 @@ and `last.pt` to `--resume`. Keep the same device type and process count.
 from srdensenet import Predictor
 
 predictor = Predictor("results/pretrained_models/srdensenet-x4.pt")
-predictor.predict("assets/srdensenet_lr.png", "results/srdensenet-x4.png")
+predictor.predict("assets/butterfly_lr.png", "results/butterfly-x4.png")
 ```
 
 Pass a file or directory to `predictor.predict()`. For OpenCV arrays, `predictor(image)` accepts and returns a

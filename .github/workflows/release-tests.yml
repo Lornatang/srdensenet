@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [default_recipe, release_weights, bundled_example, manifest]
+        check: [default_recipe, release_manifest, release_weights, bundled_example, all_scale_recipes]
     env:
       OMP_NUM_THREADS: "4"
       SRDENSENET_RELEASE_TESTS: "1"

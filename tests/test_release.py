@@ -67,16 +67,16 @@ def test_release_weights_initialize_training():
     torch.testing.assert_close(model.state_dict(), reference.state_dict(), rtol=0, atol=0)
 
 
-def test_release_bundled_example():
+def test_bundled_example():
     """Reproduce the bundled butterfly output with the released weights."""
     predictor = Predictor(download_weights("srdensenet-x4"), device="cpu")
-    actual = predictor(Path("assets", "srdensenet_lr.png"))
-    expected = cv2.imread(str(Path("assets", "srdensenet_sr.png")))
+    actual = predictor(Path("assets", "butterfly_lr.png"))
+    expected = cv2.imread(str(Path("assets", "butterfly_sr.png")))
     assert actual.shape == expected.shape == (256, 256, 3)
     assert np.abs(actual.astype(int) - expected.astype(int)).max() <= 1
 
 
-def test_release_default_recipe_uses_packaged_benchmarks():
+def test_default_recipe_uses_packaged_benchmarks():
     """Keep the packaged recipe independent of download caches."""
     config = load_config()
     assert config.name == "srdensenet-x4"
@@ -85,7 +85,7 @@ def test_release_default_recipe_uses_packaged_benchmarks():
     assert [benchmark.name for benchmark in config.evaluation.benchmarks] == ["Set5", "Set14", "BSD100", "Urban100"]
 
 
-def test_release_all_scale_recipes_are_aligned():
+def test_all_scale_recipes_are_aligned():
     """Check that every packaged scale has a divisible HR patch size."""
     for scale, patch_size in ((2, 100), (3, 96), (4, 100), (8, 96)):
         config = load_config(f"srdensenet-x{scale}")
